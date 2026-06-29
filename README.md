@@ -13,16 +13,13 @@ speed-monitor/
 ├── requirements.txt        ← Python dependencies
 ├── setup_mac.sh            ← Mac one-click setup
 ├── setup_windows.bat       ← Windows one-click setup
-├── make_icons.py           ← (already run) generates extension icons
 ├── config.json             ← Auto-created on first run
 ├── speed_monitor.db        ← Auto-created SQLite database
 ├── templates/
 │   └── dashboard.html      ← Browser dashboard
-└── chrome-extension/       ← Load this folder into Chrome
-    ├── manifest.json
-    ├── popup.html
-    ├── background.js
-    └── icons/
+├── manifest.json           ← Chrome extension manifest
+├── popup.html              ← Extension popup UI
+└── background.js           ← Extension service worker
 ```
 
 ---
@@ -68,7 +65,7 @@ python monitor.py
 1. Open Chrome → go to `chrome://extensions`
 2. Enable **Developer Mode** (top-right toggle)
 3. Click **"Load unpacked"**
-4. Select the `chrome-extension/` folder
+4. Select the **project root folder** (the folder containing `manifest.json`)
 5. The Speed Monitor icon appears in your toolbar ✅
 
 **What the extension shows:**
