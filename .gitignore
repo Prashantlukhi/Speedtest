@@ -1,0 +1,30 @@
+.env
+
+# SQLite database (auto-created on first run)
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+
+# MySQL / PostgreSQL dumps
+*.sql
+*.dump
+
+# User config (auto-created on first run)
+config.json
+
+# Python virtual environment
+venv/
+path/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Logs
+*.log
+monitor_error.log
+
+# macOS
+.DS_Store

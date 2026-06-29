@@ -1,0 +1,9 @@
+{
+  "low_speed_threshold_mbps": 50.0,
+  "monitor_start_hour": 10,
+  "monitor_end_hour": 20,
+  "speed_test_interval_minutes": 5,
+  "history_days": 30,
+  "port": 5000,
+  "ping_interval_minutes": 1
+}

@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Internet Speed Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+/* ── Reset & Base ─────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0f1117;
+  --surface:  #1a1d27;
+  --card:     #21253a;
+  --border:   #2e3350;
+  --text:     #e4e8f0;
+  --muted:    #8891aa;
+  --green:    #22d17a;
+  --blue:     #4a9eff;
+  --yellow:   #f5c842;
+  --red:      #ff5b5b;
+  --purple:   #b48bff;
+  --radius:   14px;
+  --shadow:   0 4px 24px rgba(0,0,0,.4);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  min-height: 100vh;
+}
+
+/* ── Layout ───────────────────────────────────── */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 100;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brand { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.brand span { font-size: 22px; }
+
+.topbar-right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+.status-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 20px; padding: 5px 14px; font-size: 13px;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+.dot.green  { background: var(--green);  box-shadow: 0 0 6px var(--green); }
+.dot.red    { background: var(--red);    box-shadow: 0 0 6px var(--red); }
+.dot.yellow { background: var(--yellow); box-shadow: 0 0 6px var(--yellow); }
+
+.timerange { display: flex; gap: 4px; }
+.timerange button {
+  background: var(--card); color: var(--muted);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 12px; cursor: pointer; font-size: 12px;
+  transition: all .2s;
+}
+.timerange button.active, .timerange button:hover {
+  background: var(--blue); color: #fff; border-color: var(--blue);
+}
+
+.main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+
+/* ── Stat Cards ───────────────────────────────── */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.stat-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::before {
+  content: "";
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  border-radius: 3px 0 0 3px;
+}
+.stat-card.dl::before { background: var(--blue); }
+.stat-card.ul::before { background: var(--green); }
+.stat-card.ping::before { background: var(--purple); }
+.stat-card.outage::before { background: var(--red); }
+.stat-card.low::before { background: var(--yellow); }
+.stat-card.wifi::before { background: var(--blue); }
+
+.stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px; }
+.stat-value { font-size: 26px; font-weight: 700; line-height: 1; }
+.stat-unit  { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.stat-sub   { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+/* ── Charts ───────────────────────────────────── */
+.charts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+@media(max-width: 860px) { .charts-grid { grid-template-columns: 1fr; } }
+
+.chart-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow);
+}
+.chart-card.wide { grid-column: span 2; }
+@media(max-width: 860px) { .chart-card.wide { grid-column: span 1; } }
+
+.chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+.chart-title  { font-size: 14px; font-weight: 600; }
+.chart-legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+.legend-item  { display: flex; align-items: center; gap: 4px; }
+.legend-dot   { width: 8px; height: 8px; border-radius: 2px; }
+
+.chart-wrap { position: relative; height: 220px; }
+
+/* ── Outage Timeline ──────────────────────────── */
+.timeline-wrap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 22px;
+}
+.timeline-bar {
+  display: flex; height: 32px; border-radius: 6px; overflow: hidden; gap: 1px;
+  background: var(--bg);
+}
+.timeline-seg { flex: 1; min-width: 2px; cursor: pointer; position: relative; }
+.timeline-seg:hover::after {
+  content: attr(data-tip);
+  position: absolute; bottom: 38px; left: 50%; transform: translateX(-50%);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; font-size: 11px; white-space: nowrap; z-index: 10;
+  color: var(--text);
+}
+.timeline-labels { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--muted); }
+
+/* ── Tables ───────────────────────────────────── */
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+@media(max-width: 860px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+.table-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  overflow: hidden;
+}
+.table-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 14px; }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.data-table th { color: var(--muted); text-align: left; padding: 6px 0; border-bottom: 1px solid var(--border); font-weight: 500; }
+.data-table td { padding: 8px 0; border-bottom: 1px solid #1e2236; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr:hover td { background: rgba(255,255,255,.02); }
+
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
+}
+.badge.ok     { background: rgba(34,209,122,.15); color: var(--green); }
+.badge.low    { background: rgba(245,200,66,.15);  color: var(--yellow); }
+.badge.outage { background: rgba(255,91,91,.15);   color: var(--red); }
+
+/* ── Settings Panel ───────────────────────────── */
+.settings-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 22px;
+}
+.settings-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 16px; }
+
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+
+.setting-item label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .4px; }
+.setting-item input, .setting-item select {
+  width: 100%; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; font-size: 13px;
+  outline: none; transition: border .2s;
+}
+.setting-item input:focus, .setting-item select:focus { border-color: var(--blue); }
+
+.save-btn {
+  background: var(--blue); color: #fff; border: none; border-radius: 8px;
+  padding: 9px 24px; font-size: 13px; font-weight: 600; cursor: pointer;
+  margin-top: 12px; transition: opacity .2s;
+}
+.save-btn:hover { opacity: .85; }
+.save-msg { font-size: 12px; color: var(--green); margin-top: 8px; display: none; }
+
+/* ── Monthly Report ───────────────────────────── */
+.monthly-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 22px;
+}
+.monthly-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 14px; }
+
+/* ── Loading / Empty ──────────────────────────── */
+.loading { text-align: center; color: var(--muted); padding: 40px; }
+.spinner {
+  width: 28px; height: 28px;
+  border: 3px solid var(--border); border-top-color: var(--blue);
+  border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.empty { text-align: center; color: var(--muted); padding: 24px; font-size: 13px; }
+
+/* ── Last updated ─────────────────────────────── */
+.footer { text-align: center; color: var(--muted); font-size: 11px; padding: 12px; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="brand"><span>🌐</span> Speed Monitor</div>
+
+  <div class="topbar-right">
+    <div class="status-pill">
+      <div class="dot" id="internetDot"></div>
+      <span id="internetLabel">Checking…</span>
+    </div>
+    <div class="status-pill">
+      📶 <span id="wifiName">—</span>
+    </div>
+    <div class="status-pill">
+      ↓ <span id="liveDown">—</span>&nbsp; ↑ <span id="liveUp">—</span>
+    </div>
+    <div class="timerange">
+      <button onclick="setRange(1)"   id="r1">1h</button>
+      <button onclick="setRange(6)"   id="r6">6h</button>
+      <button onclick="setRange(24)"  id="r24" class="active">24h</button>
+      <button onclick="setRange(72)"  id="r72">3d</button>
+      <button onclick="setRange(168)" id="r168">7d</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- STAT CARDS -->
+  <div class="stats-grid">
+    <div class="stat-card dl">
+      <div class="stat-label">Avg Download</div>
+      <div class="stat-value" id="avgDown">—</div>
+      <div class="stat-unit">Mbps</div>
+      <div class="stat-sub" id="minMaxDown">Min / Max</div>
+    </div>
+    <div class="stat-card ul">
+      <div class="stat-label">Avg Upload</div>
+      <div class="stat-value" id="avgUp">—</div>
+      <div class="stat-unit">Mbps</div>
+    </div>
+    <div class="stat-card ping">
+      <div class="stat-label">Current Ping</div>
+      <div class="stat-value" id="curPing">—</div>
+      <div class="stat-unit">ms</div>
+    </div>
+    <div class="stat-card outage">
+      <div class="stat-label">Outages</div>
+      <div class="stat-value" id="outageCount">—</div>
+      <div class="stat-unit">readings w/o internet</div>
+    </div>
+    <div class="stat-card low">
+      <div class="stat-label">Low Speed</div>
+      <div class="stat-value" id="lowCount">—</div>
+      <div class="stat-unit">test(s) below threshold</div>
+    </div>
+    <div class="stat-card wifi">
+      <div class="stat-label">Tests Run</div>
+      <div class="stat-value" id="totalTests">—</div>
+      <div class="stat-unit">full speed tests</div>
+    </div>
+  </div>
+
+  <!-- SPEED CHARTS -->
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Download Speed</div>
+        <div class="chart-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#4a9eff"></div> Mbps</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ff5b5b"></div> Outage</div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="downloadChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Upload Speed</div>
+        <div class="chart-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#22d17a"></div> Mbps</div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="uploadChart"></canvas></div>
+    </div>
+    <div class="chart-card wide">
+      <div class="chart-header">
+        <div class="chart-title">Ping / Latency</div>
+        <div class="chart-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#b48bff"></div> ms</div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="pingChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- CONNECTION TIMELINE -->
+  <div class="timeline-wrap">
+    <div class="chart-header">
+      <div class="chart-title">Connection Timeline</div>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#22d17a"></div> Good</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#f5c842"></div> Low Speed</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff5b5b"></div> No Internet</div>
+      </div>
+    </div>
+    <div class="timeline-bar" id="timelineBar"></div>
+    <div class="timeline-labels" id="timelineLabels"></div>
+  </div>
+
+  <!-- WIFI + DEVICES -->
+  <div class="bottom-grid">
+    <div class="table-card">
+      <h3>📶 WiFi Connection History</h3>
+      <div id="wifiTable"><div class="loading"><div class="spinner"></div>Loading…</div></div>
+    </div>
+    <div class="table-card">
+      <h3>📱 Devices on Network <span style="font-size:11px;color:var(--muted)">(last scan)</span></h3>
+      <div id="devicesTable"><div class="loading"><div class="spinner"></div>Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- MONTHLY REPORT -->
+  <div class="monthly-card">
+    <h3>📅 Monthly Report (Last 30 Days)</h3>
+    <div class="chart-wrap" style="height:200px"><canvas id="monthlyChart"></canvas></div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="settings-card">
+    <h3>⚙️ Settings</h3>
+    <div class="settings-grid">
+      <div class="setting-item">
+        <label>Low Speed Threshold (Mbps)</label>
+        <input type="number" id="cfgThreshold" min="1" max="1000" step="0.5">
+      </div>
+      <div class="setting-item">
+        <label>Monitor Start Hour (0–23)</label>
+        <input type="number" id="cfgStart" min="0" max="23">
+      </div>
+      <div class="setting-item">
+        <label>Monitor End Hour (0–23)</label>
+        <input type="number" id="cfgEnd" min="0" max="23">
+      </div>
+      <div class="setting-item">
+        <label>Speed Test Interval (min)</label>
+        <input type="number" id="cfgInterval" min="1" max="60">
+      </div>
+      <div class="setting-item">
+        <label>History Retention (days)</label>
+        <input type="number" id="cfgHistory" min="1" max="90">
+      </div>
+    </div>
+    <button class="save-btn" onclick="saveSettings()">Save Settings</button>
+    <div class="save-msg" id="saveMsg">✅ Settings saved! Restart monitor to apply interval changes.</div>
+  </div>
+
+</div>
+
+<div class="footer" id="footer">Last updated: —</div>
+
+<!-- ── SCRIPTS ──────────────────────────────────────────── -->
+<script>
+const API = "/api";
+let currentRange = 24;
+let dlChart, ulChart, pingChart, monthlyChart;
+
+/* ── Chart.js global defaults ─── */
+Chart.defaults.color           = "#8891aa";
+Chart.defaults.borderColor     = "#2e3350";
+Chart.defaults.font.family     = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+Chart.defaults.font.size       = 11;
+Chart.defaults.plugins.legend.display = false;
+
+function makeChart(id, color, label) {
+  const ctx = document.getElementById(id).getContext("2d");
+  return new Chart(ctx, {
+    type: "line",
+    data: { labels: [], datasets: [{
+      label, data: [],
+      borderColor: color,
+      backgroundColor: color + "18",
+      borderWidth: 2,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      tension: 0.3,
+      fill: true,
+    }]},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { tooltip: {
+        callbacks: {
+          label: ctx => ` ${ctx.parsed.y !== null ? ctx.parsed.y.toFixed(1) : "—"}`
+        }
+      }},
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } },
+        y: { beginAtZero: true, ticks: { maxTicksLimit: 5 } }
+      }
+    }
+  });
+}
+
+function makeDlChart() {
+  const ctx = document.getElementById("downloadChart").getContext("2d");
+  dlChart = new Chart(ctx, {
+    type: "line",
+    data: { labels: [], datasets: [
+      {
+        label: "Download Mbps",
+        data: [], borderColor: "#4a9eff",
+        backgroundColor: "#4a9eff18",
+        borderWidth: 2, pointRadius: 0, tension: 0.3, fill: true,
+      },
+      {
+        label: "Low Threshold",
+        data: [], borderColor: "#f5c84288",
+        borderDash: [5, 5], borderWidth: 1.5,
+        pointRadius: 0, fill: false,
+      }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } },
+        y: { beginAtZero: true, ticks: { maxTicksLimit: 5 } }
+      }
+    }
+  });
+}
+
+window.addEventListener("load", () => {
+  makeDlChart();
+  ulChart      = makeChart("uploadChart", "#22d17a", "Upload Mbps");
+  pingChart    = makeChart("pingChart",   "#b48bff", "Ping ms");
+  monthlyChart = makeChart("monthlyChart","#4a9eff", "Avg Download Mbps");
+  loadAll();
+  loadDevices();
+  loadMonthly();
+  loadConfig();
+  setInterval(loadAll,    30000);
+  setInterval(loadCurrent, 5000);
+  setInterval(loadDevices, 60000);
+});
+
+function setRange(h) {
+  currentRange = h;
+  ["r1","r6","r24","r72","r168"].forEach(id => document.getElementById(id).classList.remove("active"));
+  document.getElementById("r" + h).classList.add("active");
+  loadAll();
+}
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString([], { month: "short", day: "numeric" })
+       + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/* ── Load main stats ─── */
+async function loadAll() {
+  try {
+    const r = await fetch(`${API}/stats?hours=${currentRange}`);
+    const d = await r.json();
+    updateSummary(d.summary);
+    updateCharts(d.tests, d.config);
+    updateTimeline(d.tests, d.config);
+    updateWifiTable(d.sessions);
+    document.getElementById("footer").textContent =
+      "Last updated: " + new Date().toLocaleTimeString();
+  } catch(e) {
+    console.error(e);
+  }
+}
+
+async function loadCurrent() {
+  try {
+    const r = await fetch(`${API}/current`);
+    const d = await r.json();
+    const l = d.latest;
+
+    // WiFi name
+    document.getElementById("wifiName").textContent = d.ssid || "—";
+
+    // Internet status dot
+    const dot   = document.getElementById("internetDot");
+    const label = document.getElementById("internetLabel");
+    if (!l) return;
+    if (!l.has_internet) {
+      dot.className   = "dot red";
+      label.textContent = "No Internet";
+    } else if (l.is_low_speed) {
+      dot.className   = "dot yellow";
+      label.textContent = "Low Speed";
+    } else {
+      dot.className   = "dot green";
+      label.textContent = "Online";
+    }
+
+    // Live speed badges
+    if (l.download_mbps) {
+      document.getElementById("liveDown").textContent = l.download_mbps.toFixed(1) + " Mbps";
+      document.getElementById("liveUp").textContent   = l.upload_mbps.toFixed(1) + " Mbps";
+    }
+    if (l.ping_ms) document.getElementById("curPing").textContent = l.ping_ms.toFixed(0);
+  } catch(e) {}
+}
+
+function updateSummary(s) {
+  document.getElementById("avgDown").textContent  = s.avg_download || "—";
+  document.getElementById("avgUp").textContent    = s.avg_upload   || "—";
+  document.getElementById("outageCount").textContent = s.outage_count;
+  document.getElementById("lowCount").textContent    = s.low_speed_count;
+  document.getElementById("totalTests").textContent  = s.total_tests;
+  document.getElementById("minMaxDown").textContent  = `Min ${s.min_download} / Max ${s.max_download}`;
+}
+
+function updateCharts(tests, cfg) {
+  const full = tests.filter(t => t.test_type === "full" && t.download_mbps != null);
+  const all  = tests; // ping checks for ping chart
+
+  const dlLabels = full.map(t => fmtTime(t.timestamp));
+  const dlData   = full.map(t => t.download_mbps);
+  const thresh   = full.map(() => cfg.low_speed_threshold_mbps);
+
+  dlChart.data.labels                 = dlLabels;
+  dlChart.data.datasets[0].data       = dlData;
+  dlChart.data.datasets[1].data       = thresh;
+  dlChart.update("none");
+
+  ulChart.data.labels             = dlLabels;
+  ulChart.data.datasets[0].data   = full.map(t => t.upload_mbps);
+  ulChart.update("none");
+
+  const pingAll = all.filter(t => t.ping_ms != null);
+  pingChart.data.labels           = pingAll.map(t => fmtTime(t.timestamp));
+  pingChart.data.datasets[0].data = pingAll.map(t => t.ping_ms);
+  pingChart.update("none");
+}
+
+function updateTimeline(tests, cfg) {
+  const bar    = document.getElementById("timelineBar");
+  const labels = document.getElementById("timelineLabels");
+  bar.innerHTML = "";
+
+  if (!tests.length) { bar.innerHTML = '<div class="empty">No data yet</div>'; return; }
+
+  tests.forEach(t => {
+    const seg = document.createElement("div");
+    seg.className = "timeline-seg";
+    if (!t.has_internet) {
+      seg.style.background = "#ff5b5b";
+      seg.setAttribute("data-tip", `${fmtTime(t.timestamp)} — No Internet`);
+    } else if (t.is_low_speed) {
+      seg.style.background = "#f5c842";
+      seg.setAttribute("data-tip", `${fmtTime(t.timestamp)} — Low: ${t.download_mbps?.toFixed(1)} Mbps`);
+    } else if (t.download_mbps) {
+      seg.style.background = "#22d17a";
+      seg.setAttribute("data-tip", `${fmtTime(t.timestamp)} — ↓${t.download_mbps?.toFixed(1)} Mbps`);
+    } else {
+      seg.style.background = "#2e3350";
+      seg.setAttribute("data-tip", `${fmtTime(t.timestamp)} — Ping only`);
+    }
+    bar.appendChild(seg);
+  });
+
+  // Labels: start, mid, end
+  if (tests.length >= 2) {
+    const first = new Date(tests[0].timestamp);
+    const last  = new Date(tests[tests.length-1].timestamp);
+    const mid   = new Date((first.getTime() + last.getTime()) / 2);
+    labels.innerHTML = `
+      <span>${fmtDateTime(tests[0].timestamp)}</span>
+      <span>${fmtTime(mid.toISOString())}</span>
+      <span>${fmtDateTime(tests[tests.length-1].timestamp)}</span>`;
+  }
+}
+
+function updateWifiTable(sessions) {
+  const el = document.getElementById("wifiTable");
+  if (!sessions.length) { el.innerHTML = '<div class="empty">No WiFi sessions recorded yet.</div>'; return; }
+
+  const rows = [...sessions].reverse().slice(0, 20).map(s => {
+    const dur = s.disconnected_at
+      ? Math.round((new Date(s.disconnected_at) - new Date(s.connected_at)) / 60000) + " min"
+      : "Active";
+    return `<tr>
+      <td>📶 ${s.ssid}</td>
+      <td>${fmtDateTime(s.connected_at)}</td>
+      <td>${s.disconnected_at ? fmtTime(s.disconnected_at) : "—"}</td>
+      <td>${dur}</td>
+    </tr>`;
+  }).join("");
+
+  el.innerHTML = `
+    <table class="data-table">
+      <thead><tr><th>SSID</th><th>Connected</th><th>Disconnected</th><th>Duration</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+async function loadDevices() {
+  try {
+    const r = await fetch(`${API}/devices`);
+    const d = await r.json();
+    const el = document.getElementById("devicesTable");
+
+    if (!d.devices || !d.devices.length) {
+      el.innerHTML = '<div class="empty">No devices found yet. First scan runs at startup.</div>';
+      return;
+    }
+
+    const rows = d.devices.map(dev => `<tr>
+      <td>${dev.hostname || "—"}</td>
+      <td>${dev.ip_address}</td>
+      <td style="font-size:11px;color:var(--muted)">${dev.mac_address}</td>
+    </tr>`).join("");
+
+    const scanTime = d.scan_time ? `Scanned: ${fmtDateTime(d.scan_time)}` : "";
+    el.innerHTML = `
+      <div style="font-size:11px;color:var(--muted);margin-bottom:8px">${scanTime}</div>
+      <table class="data-table">
+        <thead><tr><th>Hostname</th><th>IP</th><th>MAC</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  } catch(e) { console.error(e); }
+}
+
+async function loadMonthly() {
+  try {
+    const r = await fetch(`${API}/monthly`);
+    const d = await r.json();
+
+    monthlyChart.data.labels           = d.map(row => row.day?.slice(5));
+    monthlyChart.data.datasets[0].data = d.map(row => row.avg_download?.toFixed(1) ?? 0);
+    monthlyChart.update("none");
+  } catch(e) {}
+}
+
+async function loadConfig() {
+  try {
+    const r = await fetch(`${API}/config`);
+    const c = await r.json();
+    document.getElementById("cfgThreshold").value = c.low_speed_threshold_mbps;
+    document.getElementById("cfgStart").value      = c.monitor_start_hour;
+    document.getElementById("cfgEnd").value        = c.monitor_end_hour;
+    document.getElementById("cfgInterval").value   = c.speed_test_interval_minutes;
+    document.getElementById("cfgHistory").value    = c.history_days;
+  } catch(e) {}
+}
+
+async function saveSettings() {
+  const payload = {
+    low_speed_threshold_mbps:    parseFloat(document.getElementById("cfgThreshold").value),
+    monitor_start_hour:          parseInt(document.getElementById("cfgStart").value),
+    monitor_end_hour:            parseInt(document.getElementById("cfgEnd").value),
+    speed_test_interval_minutes: parseInt(document.getElementById("cfgInterval").value),
+    history_days:                parseInt(document.getElementById("cfgHistory").value),
+  };
+  const msg = document.getElementById("saveMsg");
+  try {
+    const r = await fetch(`${API}/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) throw new Error(`Server returned ${r.status}`);
+    const data = await r.json();
+    msg.style.color = "var(--green)";
+    msg.textContent = "✅ Saved to config.json! Restart monitor to apply interval changes.";
+    msg.style.display = "block";
+    setTimeout(() => msg.style.display = "none", 5000);
+  } catch(e) {
+    msg.style.color = "var(--red)";
+    msg.textContent = "❌ Save failed: " + e.message;
+    msg.style.display = "block";
+  }
+}
+</script>
+</body>
+</html>
